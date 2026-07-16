@@ -20,12 +20,15 @@ package inspector
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/maxsupermanhd/wrpl-inspector/v3/wrpl"
 	"github.com/maxsupermanhd/wrpl-inspector/v3/wrpl/packet"
+	packetmovement "github.com/maxsupermanhd/wrpl-inspector/v3/wrpl/packet/parser/movement"
 )
 
 type LoadedReplay struct {
@@ -69,6 +72,54 @@ func (ui *UI) loadReplay(r *wrpl.ReplayReader) error {
 
 	ui.opened = append(ui.opened, loaded)
 	ui.nextOpenID++
+
+	// find the paths parser
+	for _, parser := range loaded.Parsers {
+		if pathsParser, ok := parser.(*packetmovement.PositionRetainerParser); ok {
+			// save paths to file
+			err = savePathsToFile(pathsParser, loaded.id)
+			if err != nil {
+				return err
+			}
+			break
+		}
+	}
+
+	return nil
+}
+
+func savePathsToFile(parser *packetmovement.PositionRetainerParser, matchID int) error {
+	// filter packets with signature of 0xF073 for client replays or 0xF073 for server replays
+
+	dir := filepath.Join("..", "..", ".replays", "paths")
+
+	// mkdir if not exists
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+
+	// create file if not exists, then open to append
+	filePath := filepath.Join(dir, strconv.Itoa(matchID)+".json")
+	file, err := os.OpenFile(
+		filePath,
+		os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644,
+	)
+
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	jsonBytes, err := json.MarshalIndent(parser.Paths, "", "    ")
+	if err != nil {
+		return err
+	}
+
+	_, err = file.Write(jsonBytes)
+	if err != nil {
+		return err
+	}
+
 	return nil
 }
 
